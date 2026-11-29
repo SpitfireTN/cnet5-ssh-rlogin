@@ -27,6 +27,15 @@ Lets people `ssh call@<host>` and land straight in the BBS's telnet port.
   buffering needed, even across an arbitrarily-fragmented TCP stream.
   Deployed to `/usr/local/bin/cnet-ssh-relay.py` (root:root, 755), not run
   from this checkout — see `relocate_relay.sh`.
+- **PETSCII rendering (2026-11)** - for a PETSCII-capable caller (SyncTERM/RGTerm
+  in C64 mode, CCGMS, a real Commodore), `relay.py` serves native Commodore
+  colour instead of ANSI. SSH carries no telnet TTYPE/NAWS to sniff, so
+  `detect_terminal()` keys off the SSH pty width (<=44 cols, or a Commodore
+  `$TERM`): it forwards a telnet NAWS to the BBS so a width-aware front end
+  renders PETSCII, and passes bytes raw (skipping the CP437->UTF-8 transcode).
+  Point `BBS_PORT` at a RoFGate menu (github.com/SpitfireTN/RoFGate, port 23)
+  and an SSH caller lands on the gated multi-board menu in native PETSCII or
+  ANSI per their terminal; 80-col/UTF-8 SSH clients are unaffected.
 - `fix_auth.sh` / `fix_auth2.sh` / `fix_shell.sh` / `redeploy_relay.sh` /
   `relocate_relay.sh` / `rename_account.sh` — one-off setup/repair scripts,
   roughly chronological, for the gateway account and the sshd `Match User`
