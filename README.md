@@ -29,7 +29,7 @@ Lets people `ssh call@<host>` and land straight in the BBS's telnet port.
   from this checkout — see `relocate_relay.sh`.
 - **PETSCII rendering (2026-11)** - for a PETSCII-capable caller (SyncTERM/RGTerm
   in C64 mode, CCGMS, a real Commodore), `relay.py` serves native Commodore
-  colour instead of ANSI. SSH carries no telnet TTYPE/NAWS to sniff, so
+  color instead of ANSI. SSH carries no telnet TTYPE/NAWS to sniff, so
   `detect_terminal()` keys off the SSH pty width (<=44 cols, or a Commodore
   `$TERM`): it forwards a telnet NAWS to the BBS so a width-aware front end
   renders PETSCII, and passes bytes raw (skipping the CP437->UTF-8 transcode).
@@ -74,7 +74,7 @@ Two mechanisms, because the two protocols permit different things:
   socat for `EXEC` children; it arrives *bracketed*, `[2001:db8::1]`), prints
   it, then `exec socat - TCP4:<bbs-host>:<port>`. The banner is plain ASCII
   with CRLF on purpose — C64 and Amiga terminals read it too, so no ANSI, no
-  UTF-8, no colour.
+  UTF-8, no color.
 - **SSH** — the stream is encrypted and framed, so nothing can be injected
   into it without corrupting it. Instead the relay *remembers* the caller,
   keyed by **the source port of its own outbound connection** to the BBS host.
