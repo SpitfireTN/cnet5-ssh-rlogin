@@ -26,7 +26,7 @@ import termios
 import tty
 
 BBS_HOST = "127.0.0.1"
-BBS_PORT = 6800
+BBS_PORT = 6800   # BBS telnet port (e.g. 6800 for a board directly, or 23 to front a RoFGate menu: github.com/SpitfireTN/RoFGate)
 
 # --- IPv6 caller identification -------------------------------------------
 # call.rofbbs.com carries ONE AAAA and it points at rof-hub, because IPv6 has
@@ -51,6 +51,7 @@ WONT = 252
 WILL = 251
 SB = 250
 SE = 240
+NAWS = 31   # telnet Negotiate-About-Window-Size option
 
 
 CPR_QUERY = b"\x1b[6n"       # ANSI "report cursor position" query the BBS sends during terminal auto-detect
@@ -226,16 +227,54 @@ def ipv6_greeting() -> bytes:
         return b""
 
 
+def detect_terminal():
+    """Classify the SSH caller as PETSCII (Commodore) or ANSI/CP437 so the relay
+    can render the 64/128 boards natively through RoFGate.
+
+    An SSH session carries no telnet TTYPE/NAWS negotiation to sniff, so we use
+    the one signal sshd hands us: the caller's pty width. A Commodore terminal
+    (SyncTERM/RGTerm in C64 mode, CCGMS, etc.) is 40 columns; a PC/ANSI SSH
+    client is >=80. So <=44 cols -> PETSCII. An explicit Commodore $TERM also
+    forces it. No pty / unreadable size -> ANSI (the safe default for a plain
+    UTF-8 SSH client). Returns (is_petscii, cols, rows)."""
+    cols = rows = 0
+    try:
+        sz = os.get_terminal_size(sys.stdin.fileno())
+        cols, rows = sz.columns, sz.lines
+    except Exception:
+        pass
+    term = os.environ.get("TERM", "").lower()
+    if any(h in term for h in ("petscii", "commodore", "cbm", "c64", "c128")):
+        return True, (cols or 40), (rows or 25)
+    if 0 < cols <= 44:
+        return True, cols, (rows or 25)
+    return False, (cols or 80), (rows or 24)
+
+
 def main():
     global _bbs_sock
+    is_petscii, cols, rows = detect_terminal()
     try:
         bbs = socket.create_connection((BBS_HOST, BBS_PORT), timeout=10)
     except OSError as e:
         sys.stdout.buffer.write(f"\r\nCould not reach the BBS ({e}). Try again shortly.\r\n".encode())
         sys.stdout.buffer.flush()
         return 1
-    bbs.setblocking(False)
     _bbs_sock = bbs
+    # Tell RoFGate the caller's terminal width via telnet NAWS (while the socket
+    # is still blocking, before the select loop) so its existing width-based
+    # detection renders PETSCII for a 40-col Commodore caller. The ANSI path
+    # sends nothing, exactly as before.
+    if is_petscii:
+        try:
+            bbs.sendall(bytes([IAC, WILL, NAWS,
+                               IAC, SB, NAWS,
+                               (cols >> 8) & 0xFF, cols & 0xFF,
+                               (rows >> 8) & 0xFF, rows & 0xFF,
+                               IAC, SE]))
+        except OSError:
+            pass
+    bbs.setblocking(False)
 
     greeting = ipv6_greeting()
     if greeting:
@@ -284,9 +323,12 @@ def main():
                 if chunk != b"\x00":
                     out = handle_bbs_to_caller(chunk)
                     if out:
-                        utf8_out = cp437_transcode(out)
-                        if utf8_out:
-                            stdout.write(utf8_out)
+                        # PETSCII callers (Commodore terminals) render the raw
+                        # PETSCII bytes natively; only ANSI/CP437 callers need the
+                        # CP437->UTF-8 transcode for modern UTF-8 SSH terminals.
+                        payload = out if is_petscii else cp437_transcode(out)
+                        if payload:
+                            stdout.write(payload)
                             stdout.flush()
             if stdin_fd in rlist:
                 try:
